@@ -72,6 +72,8 @@ export async function trace(context, page, origin) {
   });
   return {
     boundary(name) { phase = name; },
+    mark() { return all.length; },
+    since(mark) { return all.slice(mark); },
     rows() { return all.slice(); },
     async metrics() {
       const {metrics} = await cdp.send('Performance.getMetrics');

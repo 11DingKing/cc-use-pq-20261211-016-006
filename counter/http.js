@@ -60,7 +60,7 @@ export function serve(model,assets) {
       const url=new URL(request.url,'http://localhost');
       const path=url.pathname;
       if (request.method==='POST') {
-        const match=path.match(/^\/api\/group\/([a-z]+)\/(plan|cancel|reserve|issue|step|finish)$/u);
+        const match=path.match(/^\/api\/group\/([a-z]+)\/(plan|cancel|reserve|issue|step|finish|sync|resolve)$/u);
         demand(match,'missing','没有该办理入口',404);
         const result=model.submit(match[1],match[2],request.headers['x-operation'],await receive(request));
         return json(response,result.reused?200:201,result);

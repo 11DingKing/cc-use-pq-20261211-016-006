@@ -6,8 +6,17 @@ function details(record) {
     p(grams(row.grams)),p(row.lots.map(lot=>lot.lot+' '+grams(lot.issued)).join(' · '),{class:'note'}))));
   const steps=el('ol',{class:'rows'},...record.completed.map(step=>el('li',{},h(3,step.title),
     p(step.explanation),p(step.at,{class:'note'}))));
+  const diffs=(record.discrepancies??[]).map(item=>el('li',{},
+    h(3,item.name+' · '+item.lot),
+    p(item.reasonText+' · 暂存 '+grams(item.staged)+' / 现行计划 '+grams(item.planned||0)),
+    p(item.status==='cleared'
+      ? (item.resolution.mode==='keep'?'留用补锁':'退回核认')+' · 入账 '+grams(item.resolution.booked)
+      : '待复核',{class:item.status==='cleared'?'note':'error'})));
+  const diffPanel=diffs.length
+    ? [h(3,'离线核销与差异清账',{'data-record-diff':true}),el('ul',{class:'rows'},...diffs)]
+    : [];
   return panel(h(2,record.label,{'data-record':record.id}),p(record.menu+' · '+record.count+' 人'),
-    p('签发工作版 '+record.revision),h(3,'实际领料'),supplies,h(3,'实际演示'),steps,
+    p('签发工作版 '+record.revision),h(3,'实际领料'),supplies,...diffPanel,h(3,'实际演示'),steps,
     actions(el('a',{href:'/api/group/'+record.id+'/record.txt',download:true},'下载课后记录')));
 }
 

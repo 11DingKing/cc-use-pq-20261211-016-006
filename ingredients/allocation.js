@@ -1,5 +1,6 @@
 import {stock, title} from './pantry.js';
 import {demand} from '../workshop/rules.js';
+import {openDiscrepancies} from '../workshop/discrepancies.js';
 
 function committed(work) {
   return ['reserved','teaching','finished'].includes(work.state);
@@ -51,14 +52,19 @@ export function issue(work, lot) {
   const row = work.allocation.find(item => item.lot === lot);
   demand(row,'missing_lot','当前小组没有这份备料',404);
   demand(row.issued === 0,'issued','该批次本组已经领取');
+  demand(!openDiscrepancies(work).some(item => item.lot === lot),
+    'discrepancy_open','该批次有待复核差异，请先清账',409);
   return work.allocation.map(item => item.lot === lot ? {...item,issued:item.grams} : item);
 }
 
 export function materialStatus(work) {
+  const disputes = new Set(openDiscrepancies(work).map(item => item.food));
   return work.plan.rows.map(row => {
     const selected = work.allocation.filter(item => item.food === row.food);
     const held = selected.reduce((sum,item) => sum+item.grams,0);
     const issued = selected.reduce((sum,item) => sum+item.issued,0);
-    return {...row,held,issued,ready:issued === row.grams,lots:selected};
+    return {...row,held,issued,ready:issued >= row.grams,
+      disputed: disputes.has(row.food),
+      lots:selected};
   });
 }

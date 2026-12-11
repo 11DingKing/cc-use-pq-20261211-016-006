@@ -1,5 +1,6 @@
 import {stageStatus} from './progress.js';
 import {materialStatus} from '../ingredients/allocation.js';
+import {openDiscrepancies, discrepancyView} from './discrepancies.js';
 
 function tally(items, target) {
   return items.reduce((sum, row) => sum + target(row), 0);
@@ -14,6 +15,7 @@ export function teachingSummary(work) {
   const blocked = steps.filter(step => !step.done && !step.allowed);
   const required = tally(materials, row => row.grams);
   const issued = tally(materials, row => row.issued);
+  const discrepancies = openDiscrepancies(work).map(discrepancyView);
   return {
     totalSteps: steps.length,
     completedSteps: completed.length,
@@ -21,14 +23,16 @@ export function teachingSummary(work) {
     elapsedMinutes: tally(completed, step => step.minutes),
     required,
     issued,
-    outstanding: required - issued,
+    outstanding: Math.max(0, required - issued),
+    discrepancies,
     available: available.map(step => step.id),
     blocked: blocked.map(step => ({
       id: step.id,
       missing: step.missing.map(food => {
         const row = materials.find(item => item.food === food);
-        return {name:row.name, grams:row.grams - row.issued};
+        return {name:row.name, grams:Math.max(0, row.grams - row.issued)};
       }),
+      disputed: step.disputed,
       prerequisite: step.waitingFor.map(id => steps.find(item => item.id === id).title),
     })),
   };

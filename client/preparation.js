@@ -1,5 +1,19 @@
 import {query} from './api.js';
-import {actions,button,el,form,grams,h,option,p,panel,states} from './ui.js';
+import {actions,button,el,grams,h,p,panel,states} from './ui.js';
+import {sessionFor} from './offline.js';
+
+const option=(value,label)=>el('option',{value},label);
+function form(submit,...controls) {
+  const node=el('form',{},...controls);
+  node.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const trigger=node.querySelector('[type="submit"]');
+    trigger.disabled=true;
+    try {await submit(new FormData(node));}
+    finally {trigger.disabled=false;}
+  });
+  return node;
+}
 
 function shortages(rows) {
   return rows.length
@@ -68,7 +82,12 @@ export async function preparation(host,id,menus,events) {
   change.addEventListener('input',dirty);
   const controls=actions(lock);
   if (state==='reserved') controls.append(button('释放备料承诺',()=>events.submit('cancel',{revision}),{class:'alt','data-cancel':true}));
+  const session=sessionFor(id);
+  const offlineBanner=session
+    ? panel(p('离线暂存中：当前为开启时缓存的准备稿，暂不能办理。',{class:'error','data-offline-banner':true}))
+    : null;
   host.replaceChildren(h(2,plan.label+' · 准备稿',{'data-prep':id}),status,
-    ...(available?[panel(h(3,'调整准备稿'),change)]:[]),suggestions,list,preview,
-    ...(available?[controls]:[]));
+    ...(offlineBanner?[offlineBanner]:[]),
+    ...(available&&!session?[panel(h(3,'调整准备稿'),change)]:[]),suggestions,list,preview,
+    ...(available&&!session?[controls]:[]));
 }

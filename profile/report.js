@@ -72,7 +72,7 @@ export function markdown(report) {
       '### 请求时间线','',...trafficTable(variant),'');
   }
   lines.push('## 实际业务核对','','课后记录工作版 '+split.outcome.record.revision+'。',
-    '领料响应中断后通过原操作号确认。两个构建的完成记录、库存和竞争组状态一致。','');
+    '离线多批暂存期间 /api/ 请求为 0；返网核销断网后凭同一操作号幂等返回逐批结果，差异清账阻塞与恢复均已核对。两个构建的完成记录、库存和竞争组状态一致。','');
   return lines.join('\n');
 }
 

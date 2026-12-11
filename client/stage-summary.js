@@ -29,6 +29,7 @@ export function blockers(summary,id) {
   for (const item of blocked.missing) {
     detail.push(el('li',{},item.name+' 尚缺 '+grams(item.grams)));
   }
+  if (blocked.disputed) detail.push(el('li',{},'待复核领料差异，清账后才能继续'));
   for (const title of blocked.prerequisite) {
     detail.push(el('li',{},'先完成 '+title));
   }

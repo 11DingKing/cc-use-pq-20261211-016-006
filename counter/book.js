@@ -6,6 +6,8 @@ import {forecast,remaining,foodDemand} from '../ingredients/forecast.js';
 import {stageStatus,handout,demonstrated,finish} from '../workshop/progress.js';
 import {detail,overview,printable,actionLog} from '../workshop/records.js';
 import {teachingSummary} from '../workshop/summary.js';
+import {reconcile,resolveDiscrepancy} from '../workshop/reconcile.js';
+import {openDiscrepancies,discrepancyView} from '../workshop/discrepancies.js';
 
 const decode = row => row && JSON.parse(row.value);
 function canonical(value) {
@@ -31,7 +33,7 @@ export function counter(path,clock=()=>new Date()) {
   try {
     if (!all.all().length) for (const group of groups) {
       const initial = {id:group.id,state:'draft',revision:0,plan:groupPlan({...group,label:group.title}),
-        allocation:[],done:{},record:null,history:[]};
+        allocation:[],done:{},record:null,history:[],discrepancies:[]};
       write.run(group.id,JSON.stringify(initial));
     }
     db.exec('COMMIT');
@@ -72,10 +74,12 @@ export function counter(path,clock=()=>new Date()) {
         return {...decode(prior),reused:true};
       }
       const work = group(id);
-      expectRevision(work,input.revision);
       const at = clock().toISOString();
       let next;
+      let output;
       if (action === 'plan' || action === 'cancel' || action === 'reserve') {
+        expectRevision(work,input.revision);
+        demand(openDiscrepancies(work).length===0,'discrepancy_open','还有待复核领料差异，不能改动准备稿',409);
         demand(['draft','reserved'].includes(work.state),'inactive','已经发料的小组不能改变准备稿');
         if (action==='cancel') demand(work.state==='reserved','not_reserved','没有可取消的准备承诺');
         if (action==='reserve') demand(work.state==='draft','already_reserved','已经锁定备料');
@@ -84,14 +88,29 @@ export function counter(path,clock=()=>new Date()) {
         const allocation = state === 'reserved' ? reserve(plan,works(),id) : [];
         next = {...work,revision:work.revision+1,plan,state,allocation,
           history:[...work.history,{kind:action,at}]};
-      } else if (action === 'issue') next = handout(work,input.lot,at);
-      else if (action === 'step') next = demonstrated(work,input.step,at);
-      else {
+      } else if (action === 'issue') {
+        expectRevision(work,input.revision);
+        next = handout(work,input.lot,at);
+      } else if (action === 'step') {
+        expectRevision(work,input.revision);
+        next = demonstrated(work,input.step,at);
+      } else if (action === 'sync') {
+        // 离线批量核销不按工作版号一刀切，逐批对照现行计划核对克数。
+        const settled = reconcile(work,input.batches,works(),at);
+        next = settled.work;
+        output = {id,revision:next.revision,state:next.state,at,...settled.result};
+      } else if (action === 'resolve') {
+        expectRevision(work,input.revision);
+        const settled = resolveDiscrepancy(work,input.discrepancyId,input.mode,works(),at);
+        next = settled.work;
+        output = {id,revision:next.revision,state:next.state,at,openCount:settled.openCount};
+      } else {
+        expectRevision(work,input.revision);
         demand(action==='finish','unknown_action','未知操作',404);
         next = finish(work,at);
       }
       write.run(id,JSON.stringify(next));
-      const output = {id,revision:next.revision,state:next.state,at};
+      if (!output) output = {id,revision:next.revision,state:next.state,at};
       save.run(key,signature,JSON.stringify(output));
       db.exec('COMMIT');
       return {...output,reused:false};
@@ -106,10 +125,18 @@ export function counter(path,clock=()=>new Date()) {
     supply:()=>remaining(works()),
     stockDetail:food=>({lots:inventory(works()).filter(row=>row.food===food),demand:foodDemand(works(),food)}),
     forecast:(id,proposal)=>forecast(group(id),proposal,works()),
-    materials:id=>({id,state:group(id).state,revision:group(id).revision,rows:materialStatus(group(id))}),
+    materials:id=>{
+      const work=group(id);
+      return {id,state:work.state,revision:work.revision,
+        rows:materialStatus(work),
+        discrepancies:openDiscrepancies(work).map(discrepancyView),
+        offline:work.offline ?? null};
+    },
     stages:id=>{
       const work=group(id);
-      return {id,state:work.state,revision:work.revision,steps:stageStatus(work),summary:teachingSummary(work)};
+      return {id,state:work.state,revision:work.revision,
+        steps:stageStatus(work),summary:teachingSummary(work),
+        discrepancies:openDiscrepancies(work).map(discrepancyView)};
     },
     explanation:(id,step)=>lesson(group(id).plan.menu,step),
     history:id=>actionLog(group(id)),

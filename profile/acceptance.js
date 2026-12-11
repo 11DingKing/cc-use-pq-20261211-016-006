@@ -14,8 +14,10 @@ const browser = await chromium.launch({args:['--no-sandbox','--disable-dev-shm-u
 const featurePhases = {
   preparation:'preparation', forecast:'forecast', teaching:'stages',
   explain:'explanation', handout:'materials', records:'record',
-  history:'history', pantry:'pantry', 'stock-detail':'stock-detail',
+  history:'offline', pantry:'pantry', 'stock-detail':'stock-detail',
+  offline:'preparation',
 };
+const singleEntryCap = 7800;
 
 function verifyTraffic(variant, requests, buckets) {
   for (const category of ['plan','supply','stages','lesson','record']) {
@@ -30,7 +32,7 @@ function verifyTraffic(variant, requests, buckets) {
     ['/api/group/morning/lesson/mix','explanation'],
     ['/api/group/morning/materials','materials'],
     ['/api/group/morning/record','record'],
-    ['/api/group/morning/history','history'],
+    ['/api/group/morning/history','offline'],
     ['/api/supply/flour','stock-detail'],
   ]) {
     const first = requests.find(row => row.path === path);
@@ -73,10 +75,25 @@ async function visit(variant) {
     assert.deepEqual(errors, []);
     assert.equal(happened.end.display.viewport, happened.end.display.content);
     assert.equal(happened.initial.display.viewport, happened.initial.display.content);
+    assert.equal(happened.end.display.viewport, 390);
     const layout = stability(happened.end.display.layout);
     assert.ok(layout <= .1, '累积布局偏移 ' + layout);
+    // 离线暂存窗口的零 /api/ 请求已在 journey 内用显式窗口断言
+    let materialsScriptWire = 0;
+    if (variant === 'split') {
+      const entryWire = buckets.entry.script.wire;
+      assert.ok(entryWire < singleEntryCap, '首屏脚本传输 ' + entryWire);
+      const targets = manifest.split
+        .filter(entry => entry.sources.some(source =>
+          ['client/handout.js', 'client/offline.js'].includes(source)))
+        .map(entry => '/' + entry.url);
+      materialsScriptWire = happened.requests
+        .filter(row => targets.includes(row.path))
+        .reduce((sum, row) => sum + row.wire, 0);
+      assert.ok(materialsScriptWire <= 7500, '领料核销脚本传输 ' + materialsScriptWire);
+    }
     return {
-      outcome:happened.result, buckets, layout,
+      outcome:happened.result, buckets, layout, materialsScriptWire,
       initial:happened.initial, runtime:happened.end.values,
       waterfall:waterfall(happened.requests),
     };
@@ -105,7 +122,7 @@ try {
       revision:report.outcome.record.revision, calls:report.waterfall.length,
     }, null, 2));
   }
-  console.log('两种构建业务结果一致；部分领料、原回执恢复、延迟脚本与库存流水通过');
+  console.log('两种构建业务结果一致；离线零请求暂存、幂等核销、差异清账与延迟脚本预算通过');
 } finally {
   await browser.close();
 }
